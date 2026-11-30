@@ -2,6 +2,12 @@
 
 EOSConnect is a GTK KDE Connect client written in Vala, originally designed for elementary OS. Its embedded, mconnect-derived backend communicates with KDE Connect-compatible Android devices.
 
+### Screenshot
+
+<p align="center">
+  <img src="screenshots/screenshot.png" alt="EOSConnect" width="800">
+</p>
+
 ### Project history and direction
 
 The original EOSConnect was developed as an elementary OS application and later abandoned by its author. Its backend was derived from an older version of mconnect and integrated directly into EOSConnect rather than run as a separate D-Bus service.
