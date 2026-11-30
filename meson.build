@@ -1,7 +1,7 @@
 project(
     'com.github.gyan000.eos-connect',
     'vala', 'c',
-    version: '0.4.9')
+    version: '1.0')
 
 gettext_name = meson.project_name()
 gnome = import('gnome')

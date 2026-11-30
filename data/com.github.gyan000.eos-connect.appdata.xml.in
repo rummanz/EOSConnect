@@ -8,4 +8,11 @@
   <description>
     <p>KDE Connect client for Elementary OS, based on MConnect.</p>
   </description>
+  <releases>
+    <release version="1.0" date="2026-12-01">
+      <description>
+        <p>First public release of the revived EOSConnect.</p>
+      </description>
+    </release>
+  </releases>
 </component>

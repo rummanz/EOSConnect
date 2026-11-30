@@ -68,7 +68,12 @@ This project is a work in progress and is not intended for daily use.
 ```bash
 sudo apt install elementary-sdk libunity-dev libnotify-dev gnutls-dev libsqlite3-dev libedataserver1.2-dev libebook1.2-dev -y
 ```
-* Clone the repository.
+* Build a Debian package:
+```bash
+./packaging/build-deb.sh
+sudo apt install ./dist/eos-connect_1.0_amd64.deb
+```
+* Or clone the repository and compile manually.
 * Inside the project, compile with:
 ```bash
 meson build && clear && ninja -C build && glib-compile-schemas ./data/
