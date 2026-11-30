@@ -34,7 +34,7 @@ namespace EOSConnect.Plugin {
         private const int COL_MESSAGE_FROM = 4;
         private const int COL_MESSAGE_FROM_TYPE = 5;
 
-        private Database _db;
+        private Database? _db;
 	    private string _error_msg;
         private int _error_code;
 
@@ -44,11 +44,13 @@ namespace EOSConnect.Plugin {
                 debug ("Adding new contact.");
                 string query = "INSERT OR IGNORE INTO contact (phone_number, phone_thumbnail, ";
                       query += "name, custom_name, from_device_id) ";
-                      query += "VALUES('" + sms_contact.phone_number + "', '" + _res (sms_contact.phone_thumbnail) +  "', ";
+                      query += "VALUES('" + _res (sms_contact.phone_number) + "', '" + _res (sms_contact.phone_thumbnail) +  "', ";
                       query += "'" + _res (sms_contact.contact_name) + "', '" + _res (sms_contact.contact_name) + "', ";
-                      query += "'" + device.id + "');";
+                      query += "'" + _res (device.id) + "');";
 
-               _exec_query (query);
+               if (!_exec_query (query)) {
+                   return;
+               }
 
                sms_contact.set_contact_image ();
                sms_contact_map.@set (sms_contact.phone_number, sms_contact);
@@ -59,11 +61,13 @@ namespace EOSConnect.Plugin {
             sms.sms_contact = sms_contact;
             string query = "INSERT INTO message (contact_phone_number, message, from_device_id, ";
                   query += "date_received, `from`, from_type) ";
-                  query += "VALUES ('" + sms_contact.phone_number + "', '" + _res (sms.message) + "', ";
-                  query += "'" + device.id + "', '" + sms.date_time.to_string () + "', ";
+                  query += "VALUES ('" + _res (sms_contact.phone_number) + "', '" + _res (sms.message) + "', ";
+                  query += "'" + _res (device.id) + "', '" + _res (sms.date_time.to_string ()) + "', ";
                   query += "'" + sms.from.to_string () + "',  '" + sms.from_type.to_string () + "');";
 
-            _exec_query (query);
+            if (!_exec_query (query)) {
+                return;
+            }
 
             sms.sms_contact = sms_contact;
             sms_handled (sms);
@@ -103,8 +107,9 @@ namespace EOSConnect.Plugin {
             string db_file = Path.build_filename(Config.create_if_not_exists_config_dir (), "sms-history.db");
             int error_code = Database.open (db_file, out _db);
         	if (error_code != Sqlite.OK) {
-        		warning ("Can't open database: %d: %s\n", _db.errcode (), _db.errmsg ());
+                warning ("Can't open SMS database '%s' (SQLite error %d).", db_file, error_code);
                 is_initialized = false;
+                _db = null;
         	}
         }
 
@@ -117,7 +122,7 @@ namespace EOSConnect.Plugin {
         public override Gee.ArrayList<SMS> get_latest_sms_message (SMSContact sms_contact) {
             var sms_list = new Gee.ArrayList<SMS> ();
             string query = "SELECT * FROM (";
-                  query += "SELECT * FROM message WHERE contact_phone_number = '" + sms_contact.phone_number + "' ";
+                  query += "SELECT * FROM message WHERE contact_phone_number = '" + _res (sms_contact.phone_number) + "' ";
                   query += "ORDER BY date_received DESC LIMIT 20) ";
                   query += "ORDER BY date_received ASC;";
             debug ("SQL: %s", query);
@@ -136,7 +141,7 @@ namespace EOSConnect.Plugin {
 
         public override Gee.ArrayList<SMS> get_previous_sms_message (SMSContact sms_contact, DateTime before_date_time) {
             var sms_list = new Gee.ArrayList<SMS> ();
-            string query = "SELECT * FROM message WHERE contact_phone_number = '" + sms_contact.phone_number + "' ";
+            string query = "SELECT * FROM message WHERE contact_phone_number = '" + _res (sms_contact.phone_number) + "' ";
                   query += "AND date_received < '" + before_date_time.to_string () + "' ";
                   query += "ORDER BY date_received DESC LIMIT 10;";
             debug ("SQL: %s", query);
@@ -183,7 +188,8 @@ namespace EOSConnect.Plugin {
             foreach (var entry in sms_contact_map.entries) {
                 SMSContact sms_contact = (SMSContact)entry.value;
 
-                if (sms_contact.phone_number == contact.international_phone_number) {
+                if (Contact.normalize_phone_number (sms_contact.phone_number) ==
+                    Contact.normalize_phone_number (contact.international_phone_number)) {
                     debug ("Updating SMSContact detail for %s", sms_contact.phone_number);
                     debug ("\tname    : %s", contact.name);
                     debug ("\tphoto_uri: %s", contact.photo_uri);
@@ -205,6 +211,11 @@ namespace EOSConnect.Plugin {
         }
 
         private bool _exec_query (string query, Sqlite.Callback? call_back_function = null) {
+            if (_db == null) {
+                warning ("Cannot run SMS database query because the database is not open.");
+                return false;
+            }
+
             _error_code = _db.exec (query, call_back_function, out _error_msg);
         	if (_error_code != Sqlite.OK) {
         		warning ("Error: %s", _error_msg);

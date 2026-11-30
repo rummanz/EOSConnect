@@ -13,6 +13,15 @@
       <default>true</default>
       <summary>Activate / Deactivate the storage of SMS for all devices.</summary>
     </key>
+    <key type="a(sssdbbbbbb)" name="indicator-devices">
+      <default>[]</default>
+      <summary>Live device status shared with the Wingpanel indicator.</summary>
+    </key>
+    <key type="s" name="indicator-device-id">
+      <default>""</default>
+      <summary>Device shown in the Wingpanel indicator.</summary>
+      <description>Device ID shown in the Wingpanel indicator. An empty value shows the first connected paired device.</description>
+    </key>
     <key type="s" name="kdeconnect-runcommands">
       <default>"{}"</default>
       <summary>Allowlisted commands available to remote devices.</summary>

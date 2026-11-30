@@ -50,6 +50,7 @@ namespace MConnect {
             var share = ShareHandler.instance ();
             var systemvolume = SystemVolumeHandler.instance ();
             var telephony = TelephonyHandler.instance ();
+            var find_my_phone = FindMyPhoneHandler.instance ();
 
             hnd.@set (battery.get_pkt_type (), battery);
             hnd.@set (clipboard.get_pkt_type (), clipboard);
@@ -64,6 +65,7 @@ namespace MConnect {
             hnd.@set (systemvolume.get_pkt_type (), systemvolume);
             hnd.@set (SystemVolumeHandler.SYSTEMVOLUME_REQUEST, systemvolume);
             hnd.@set (telephony.get_pkt_type (), telephony);
+            hnd.@set (find_my_phone.get_pkt_type (), find_my_phone);
 
             return hnd;
         }

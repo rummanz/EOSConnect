@@ -94,7 +94,19 @@
          }
 
          private void send_signal () {
-             Device device = devices_map.@get (combo_box_devices.get_active_id ());
+             string? active_device_id = combo_box_devices.get_active_id ();
+             if (active_device_id == null || active_device_id == "" ||
+                 entrytext_view.buffer.text.strip () == "") {
+                 return;
+             }
+
+             Device? device = devices_map.@get (active_device_id);
+             if (device == null) {
+                 warning ("The selected SMS device is no longer available.");
+                 update_combo_box_devices ();
+                 return;
+             }
+
              message_to_send (entrytext_view.buffer.text, device);
              entrytext_view.buffer.text = "";
          }

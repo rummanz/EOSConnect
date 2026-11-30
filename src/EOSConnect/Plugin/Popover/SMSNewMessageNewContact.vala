@@ -80,38 +80,57 @@ namespace EOSConnect.Plugin.Popover {
         }
 
         private void send_message (string message, Device device) {
-            SMS sms = new SMS (
-                message,
-                SMS.FROM_ME,
-                SMS.FROM_TYPE_EOSCONNECT,
-                new DateTime.now_utc ());
+            if (message.strip () == "") {
+                return;
+            }
 
-            if (device.has_capability_handler (TelephonyHandler.TELEPHONY) ) {
-                int count = 0;
+            if (device == null || !device.is_paired || !device.is_active) {
+                warning ("Cannot send SMS because the selected device is unavailable.");
+                return;
+            }
 
-                list_box.@foreach (() => {
-                    ContactListBoxRow clbw = (ContactListBoxRow)list_box.get_row_at_index (count);
-
-                    ((TelephonyHandler)device.get_path_capability_handler(TelephonyHandler.TELEPHONY))
-                        .send_sms (device, clbw.contact.international_phone_number, message);
+            int count = 0;
+            bool sent = false;
+            list_box.@foreach (() => {
+                ContactListBoxRow contact_row = (ContactListBoxRow)list_box.get_row_at_index (count++);
+                if (device.has_capability_handler (TelephonyHandler.TELEPHONY) &&
+                    device.is_capabality_activated (TelephonyHandler.TELEPHONY)) {
+                    ((TelephonyHandler)device.get_path_capability_handler (TelephonyHandler.TELEPHONY))
+                        .send_sms (device, contact_row.contact.international_phone_number, message);
 
                     SMSStore.instance ().add_sms (
                         device,
-                        sms,
+                        new SMS (
+                            message,
+                            SMS.FROM_ME,
+                            SMS.FROM_TYPE_EOSCONNECT,
+                            new DateTime.now_utc ()),
                         new SMSContact (
-                            clbw.contact.international_phone_number,
-                            clbw.contact.name,
+                            contact_row.contact.international_phone_number,
+                            contact_row.contact.name,
                             device.id,
                             "",
-                            clbw.contact.name
+                            contact_row.contact.name
                         ));
-                    count++;
-                });
+                    sent = true;
+                }
+            });
+
+            if (!sent) {
+                warning ("The selected device does not have active SMS support.");
             }
         }
 
         private class SelectContactStackView : Gtk.Box {
+            private ContactsInterface contacts_interface;
+            private Gtk.ListBox list_box;
+            private Gtk.SearchEntry search_entry;
+            private Gtk.ListStore list_store;
+
             public SelectContactStackView (ContactsInterface contacts_interface, Gtk.ListBox list_box) {
+                this.contacts_interface = contacts_interface;
+                this.list_box = list_box;
+
                 var scrolled_window = new Gtk.ScrolledWindow (null, null);
                 scrolled_window.expand = true;
                 scrolled_window.hscrollbar_policy = Gtk.PolicyType.NEVER;
@@ -121,70 +140,92 @@ namespace EOSConnect.Plugin.Popover {
 
                 scrolled_window.add (list_box);
 
-                var search_entry = new Gtk.SearchEntry();
+                search_entry = new Gtk.SearchEntry ();
                 search_entry.margin = 5;
                 search_entry.placeholder_text = _("Search a contact or enter a phone number");
 
-                var list_store = new Gtk.ListStore(2, typeof(string), typeof(Contact));
-
-                Gtk.TreeIter iter;
+                list_store = new Gtk.ListStore (2, typeof (string), typeof (Contact));
                 foreach (Contact contact in contacts_interface.contacts) {
-                    list_store.append(out iter);
-                    list_store.set(iter, 0, contact.name, 1, contact);
+                    add_contact_to_search (contact);
                 }
 
-                var entry_completion = new Gtk.EntryCompletion();
+                contacts_interface.contact_loaded.connect (add_contact_to_search);
+
+                var entry_completion = new Gtk.EntryCompletion ();
                 entry_completion.model = list_store;
                 entry_completion.text_column = 0;
                 entry_completion.popup_completion = true;
 
-                search_entry.set_completion(entry_completion);
+                search_entry.set_completion (entry_completion);
 
-                entry_completion.match_selected.connect ( (model, iter) => {
-                    GLib.Value name;
+                entry_completion.match_selected.connect ((model, iter) => {
                     GLib.Value contact;
-                    list_store.get_value (iter, 0, out name);
                     list_store.get_value (iter, 1, out contact);
 
                     bool insert = true;
                     int count = 0;
-
                     list_box.@foreach (() => {
-                        ContactListBoxRow clbw = (ContactListBoxRow)list_box.get_row_at_index (count);
-                        if (((Contact)contact).international_phone_number == clbw.contact.international_phone_number) {
+                        ContactListBoxRow row = (ContactListBoxRow)list_box.get_row_at_index (count++);
+                        if (Contact.normalize_phone_number (((Contact)contact).international_phone_number) ==
+                            Contact.normalize_phone_number (row.contact.international_phone_number)) {
                             insert = false;
                         }
                     });
 
-                    if (insert == true) {
+                    if (insert) {
                         list_box.insert (new ContactListBoxRow ((Contact)contact), -1);
                         search_entry.text = "";
+                        show_all ();
                     }
 
                     return true;
                 });
 
+                search_entry.activate.connect (() => {
+                    string entered_text = search_entry.text.strip ();
+                    if (entered_text == "") {
+                        return;
+                    }
 
-                search_entry.activate.connect ( () => {
+                    bool already_added = false;
+                    int count = 0;
+                    list_box.@foreach (() => {
+                        ContactListBoxRow row = (ContactListBoxRow)list_box.get_row_at_index (count++);
+                        if (Contact.normalize_phone_number (row.contact.international_phone_number) ==
+                            Contact.normalize_phone_number (entered_text)) {
+                            already_added = true;
+                        }
+                    });
 
-                    // TODO - validate phone phone number
-                    var default_contact = new Contact (
-                        search_entry.get_text (),
-                        search_entry.get_text (),
-                        ""
-                    );
-
-                    list_box.insert (new ContactListBoxRow (default_contact), -1);
+                    if (!already_added) {
+                        list_box.insert (new ContactListBoxRow (new Contact (
+                            entered_text,
+                            entered_text,
+                            "")), -1);
+                    }
                     search_entry.text = "";
                 });
 
-                // left, top, width, height
                 var grid = new Gtk.Grid ();
                 grid.margin = 5;
-                grid.attach (search_entry,    0, 0, 1, 1);
+                grid.attach (search_entry, 0, 0, 1, 1);
                 grid.attach (scrolled_window, 0, 1, 1, 2);
 
                 add (grid);
+            }
+
+            private void add_contact_to_search (Contact contact) {
+                foreach (Contact existing in contacts_interface.contacts) {
+                    if (existing != contact &&
+                        Contact.normalize_phone_number (existing.international_phone_number) ==
+                        Contact.normalize_phone_number (contact.international_phone_number)) {
+                        return;
+                    }
+                }
+
+                Gtk.TreeIter iter;
+                list_store.append (out iter);
+                list_store.set (iter, 0, contact.name, 1, contact);
             }
         }
 
@@ -203,9 +244,13 @@ namespace EOSConnect.Plugin.Popover {
                 if (contact.photo_uri.length > 10) {
                     try {
                         var size = 32 * get_style_context ().get_scale ();
-                        var avatar_pixbuf = new Gdk.Pixbuf.from_file_at_scale (
-                            File.new_for_uri(contact.photo_uri).get_path (), size, size, false);
-                        avatar.pixbuf = avatar_pixbuf;
+                        string? photo_path = File.new_for_uri (contact.photo_uri).get_path ();
+                        if (photo_path != null) {
+                            var avatar_pixbuf = new Gdk.Pixbuf.from_file_at_scale (photo_path, size, size, false);
+                            avatar.pixbuf = avatar_pixbuf;
+                        } else {
+                            avatar.show_default (32);
+                        }
                     } catch (Error e) {
                         warning ("Error: %s", e.message);
                         avatar.show_default (32);

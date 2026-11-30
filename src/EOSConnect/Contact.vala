@@ -28,5 +28,22 @@ namespace EOSConnect {
             this.international_phone_number = international_phone_number;
             this.photo_uri = photo_uri;
         }
+
+        public static string normalize_phone_number (string phone_number) {
+            var normalized = new StringBuilder ();
+            bool has_plus = false;
+
+            for (int i = 0; i < phone_number.length; i++) {
+                unichar character = phone_number.get_char (phone_number.index_of_nth_char (i));
+                if (character >= '0' && character <= '9') {
+                    normalized.append_unichar (character);
+                } else if (character == '+' && normalized.len == 0 && !has_plus) {
+                    normalized.append_unichar (character);
+                    has_plus = true;
+                }
+            }
+
+            return normalized.str;
+        }
     }
 }

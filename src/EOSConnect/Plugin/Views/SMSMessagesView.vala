@@ -170,17 +170,24 @@ namespace EOSConnect.Plugin.Views {
         }
 
         private void send_message (string message, Device device) {
+            if (message.strip () == "" || !device.is_paired || !device.is_active) {
+                return;
+            }
+
             SMS sms = new SMS (
                 message,
                 SMS.FROM_ME,
                 SMS.FROM_TYPE_EOSCONNECT,
                 new DateTime.now_utc ());
 
-            if (device.has_capability_handler (TelephonyHandler.TELEPHONY) ) {
+            if (device.has_capability_handler (TelephonyHandler.TELEPHONY) &&
+                device.is_capabality_activated (TelephonyHandler.TELEPHONY)) {
                 ((TelephonyHandler)device.get_path_capability_handler(TelephonyHandler.TELEPHONY))
                     .send_sms (device, sms_contact.phone_number, message);
 
                 SMSStore.instance ().add_sms (device, sms, sms_contact);
+            } else {
+                warning ("The selected device does not have active SMS support.");
             }
         }
     }

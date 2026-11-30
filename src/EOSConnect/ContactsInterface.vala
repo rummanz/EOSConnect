@@ -23,6 +23,22 @@ namespace EOSConnect {
 
         public signal void contact_loaded (Contact contact);
 
+        construct {
+            contacts = new SList<Contact> ();
+        }
+
         public abstract void load_contacts ();
+
+        protected void add_contact (Contact contact) {
+            foreach (Contact existing in contacts) {
+                if (Contact.normalize_phone_number (existing.international_phone_number) ==
+                    Contact.normalize_phone_number (contact.international_phone_number)) {
+                    return;
+                }
+            }
+
+            contacts.append (contact);
+            contact_loaded (contact);
+        }
     }
 }

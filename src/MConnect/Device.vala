@@ -25,6 +25,7 @@ namespace MConnect {
     public class Device : Object {
 
         public const uint PAIR_TIMEOUT = 30;
+        public const uint CONNECT_TIMEOUT = 10;
 
         public signal void paired (bool pair);
         public signal void pairing_requested ();
@@ -84,6 +85,7 @@ namespace MConnect {
         private bool _pair_in_progress = false;
         private bool _peer_pair_requested = false;
         private uint _pair_timeout_source = 0;
+        private uint _connect_timeout_source = 0;
         private DeviceChannel _channel = null;
         // Registered packet handlers
         private HashMap<string, PacketHandlerInterface> _handlers;
@@ -332,15 +334,33 @@ namespace MConnect {
                 return;
             }
 
-            _channel = new DeviceChannel (host, tcp_port);
-            _channel.disconnected.connect ((c) => {
-                handle_disconnect ();
+            var channel = new DeviceChannel (host, tcp_port);
+            _channel = channel;
+            channel.disconnected.connect ((c) => {
+                if (_channel == channel) {
+                    handle_disconnect ();
+                }
             });
-            _channel.packet_received.connect ((c, pkt) => {
-                packet_received (pkt);
+            channel.packet_received.connect ((c, pkt) => {
+                if (_channel == channel) {
+                    packet_received (pkt);
+                }
             });
-            _channel.open.begin ((c, res) => {
-                channel_opened (_channel.open.end (res));
+            channel.open.begin ((c, res) => {
+                bool opened = channel.open.end (res);
+                if (_channel == channel) {
+                    channel_opened (opened);
+                }
+            });
+
+            clear_connect_timeout ();
+            _connect_timeout_source = Timeout.add_seconds (CONNECT_TIMEOUT, () => {
+                _connect_timeout_source = 0;
+                if (_channel != null && is_active) {
+                    warning ("Connection to %s timed out.", to_string ());
+                    close_and_cleanup ();
+                }
+                return Source.REMOVE;
             });
 
             is_active = true;
@@ -665,6 +685,13 @@ namespace MConnect {
             }
         }
 
+        private void clear_connect_timeout () {
+            if (_connect_timeout_source != 0) {
+                Source.remove (_connect_timeout_source);
+                _connect_timeout_source = 0;
+            }
+        }
+
         /**
          * channel_opened:
          *
@@ -673,6 +700,7 @@ namespace MConnect {
          */
         private void channel_opened (bool result) {
             debug ("Channel opened: %s", result.to_string ());
+            clear_connect_timeout ();
             connected ();
             if (result == true) {
                 greet.begin ();
@@ -825,6 +853,7 @@ namespace MConnect {
 
             var channel = _channel;
             _channel = null;
+            clear_connect_timeout ();
             clear_pair_timeout ();
             _pair_in_progress = false;
             _peer_pair_requested = false;
@@ -840,6 +869,7 @@ namespace MConnect {
         private void channel_closed_cleanup () {
             debug ("Close cleanup.");
             _channel = null;
+            clear_connect_timeout ();
             if (is_active) {
                 is_active = false;
                 disconnected ();

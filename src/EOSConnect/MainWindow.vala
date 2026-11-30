@@ -31,6 +31,7 @@ namespace EOSConnect {
         public Gtk.Stack main_stack { get; construct; }
 
         private Views.DevicesView devices_view;
+        private Views.MainSettingsView main_settings_view;
         // private Gtk.InfoBar infobar_error;
         // private Gtk.Label info_bar_error_label;
         // private Gtk.Overlay overlay;
@@ -77,7 +78,7 @@ namespace EOSConnect {
             // info_bar_error_content.add (info_bar_error_label);
 
             devices_view = new Views.DevicesView (this);
-            var main_settings_view = new Views.MainSettingsView (this, main_settings);
+            main_settings_view = new Views.MainSettingsView (this, main_settings);
 
             main_stack = new Gtk.Stack ();
             main_stack.expand = true;
@@ -143,6 +144,7 @@ namespace EOSConnect {
 
         public void update_ui (HashMap<string, Device> devices_map) {
             devices_view.update_device_list (devices_map);
+            main_settings_view.update_devices (devices_map);
         }
 
         // public void show_error_infobar (string error_message) {

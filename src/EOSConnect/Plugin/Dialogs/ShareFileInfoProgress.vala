@@ -16,102 +16,149 @@
  * gyan000 <gyan000 (at] ijaz.fr>
  */
 using EOSConnect;
+using Gee;
 
 namespace EOSConnect.Plugin.Dialogs {
 
-    public class ShareFileInfoProgress : Gtk.Dialog {
+    public class ShareFileInfoProgress : GLib.Object {
 
-        private Gtk.ListBox listbox_files;
-        public unowned SList<string> uris { get; construct; }
+        private const string DESKTOP_ID = "com.github.gyan000.eos-connect";
 
-        public ShareFileInfoProgress (SList<string> uris, Gtk.Window? window_parent) {
-            Object (
-               border_width: 5,
-               deletable: false,
-               resizable: true,
-               title: _("File uploads"),
-               transient_for: window_parent,
-               uris: uris
-           );
+        private class FileProgress : GLib.Object {
+            public string uri;
+            public string file_name;
+            public bool completed = false;
         }
 
-        construct {
-            width_request = 500;
-            height_request = 350;
-            listbox_files = new Gtk.ListBox ();
+        private ArrayList<FileProgress> files = new ArrayList<FileProgress> ();
+        private int pending = 0;
+        private int sent = 0;
+        private int failed = 0;
+        private string? first_error = null;
+        private Notify.Notification? result_notification = null;
 
-            var scrolled_window = new Gtk.ScrolledWindow (null, null);
-            scrolled_window.expand = true;
-            scrolled_window.hscrollbar_policy = Gtk.PolicyType.NEVER;
-            scrolled_window.add (listbox_files);
-
-            int num_file = 0;
+        public ShareFileInfoProgress (SList<string> uris) {
             foreach (unowned string uri in uris) {
-                listbox_files.insert (
-                    new ProgressFileListBoxRow (uri), ++num_file
-                );
+                var item = new FileProgress ();
+                item.uri = uri;
+
+                string? basename = File.new_for_uri (uri).get_basename ();
+                item.file_name = (basename != null && basename != "") ? basename : uri;
+
+                files.add (item);
             }
 
-            get_content_area ().add (scrolled_window);
-
-            add_button ("C_ancel", Gtk.ResponseType.CANCEL);
-            add_button ("_Close", Gtk.ResponseType.CLOSE);
-
-            response.connect (on_response);
-
-            show_all ();
+            pending = files.size;
         }
 
-
-
-        public void update_progress (int file_num, double progress_percentage) {
-
-            ProgressFileListBoxRow box_row = (ProgressFileListBoxRow)listbox_files.get_row_at_index (file_num);
-            if(box_row == null) {
+        public void mark_finished (int file_num) {
+            FileProgress? item = get_item (file_num);
+            if (item == null || item.completed) {
                 return;
             }
 
-            if (progress_percentage < 0) {
-                box_row.progress_bar.pulse ();
+            item.completed = true;
+            sent++;
+            pending--;
+            maybe_notify_result ();
+        }
+
+        public void mark_error (int file_num, string reason) {
+            FileProgress? item = get_item (file_num);
+            if (item == null || item.completed) {
+                return;
             }
-            else {
-                box_row.progress_bar.set_fraction (progress_percentage);
+
+            item.completed = true;
+            failed++;
+            pending--;
+
+            if (first_error == null) {
+                first_error = "%s: %s".printf (item.file_name, reason);
+            }
+
+            maybe_notify_result ();
+        }
+
+        public void destroy () {
+            if (result_notification != null) {
+                try {
+                    result_notification.close ();
+                } catch (Error e) {
+                    warning ("Unable to close file transfer notification: %s", e.message);
+                }
+
+                result_notification = null;
+            }
+
+            files.clear ();
+        }
+
+        private void maybe_notify_result () {
+            if (pending > 0 || result_notification != null) {
+                return;
+            }
+
+            string summary;
+            string body;
+            string icon;
+            string category;
+
+            if (failed == 0) {
+                if (sent == 1) {
+                    summary = _("File sent");
+                    body = files[0].file_name;
+                } else {
+                    summary = _("Files sent");
+                    body = ngettext ("%d file sent", "%d files sent", sent).printf (sent);
+                }
+
+                icon = "process-completed-symbolic";
+                category = "transfer.complete";
+            } else if (sent == 0) {
+                summary = _("File transfer failed");
+                body = first_error;
+                icon = "dialog-error-symbolic";
+                category = "transfer.error";
+            } else {
+                summary = _("Some files were not sent");
+                body = _("%d sent, %d failed").printf (sent, failed);
+                icon = "dialog-error-symbolic";
+                category = "transfer.error";
+            }
+
+            show_result (summary, body, icon, category);
+        }
+
+        private void show_result (string summary, string body, string icon, string category) {
+            if (!Notify.is_initted ()) {
+                Notify.init ("EOS Connect");
+            }
+
+            result_notification = new Notify.Notification (summary, body, icon);
+            result_notification.set_hint (
+                "desktop-entry",
+                new Variant.string (DESKTOP_ID));
+            result_notification.set_category (category);
+            result_notification.set_hint ("value", new Variant.int32 (failed == 0 ? 100 : 0));
+            result_notification.set_hint (
+                "image-path",
+                new Variant.string (icon));
+            result_notification.set_timeout (5000);
+
+            try {
+                result_notification.show ();
+            } catch (Error e) {
+                warning ("Unable to show file transfer notification: %s", e.message);
             }
         }
 
-        private void on_response (Gtk.Dialog source, int response_id) {
-            switch (response_id) {
-                case Gtk.ResponseType.CLOSE:
-                    destroy ();
-                    break;
-
-                case Gtk.ResponseType.CANCEL:
-                    // TODO - implement upload cancel.
-                    warning ("Cancel operation not yet implemented.");
-                    destroy ();
-                    break;
+        private FileProgress? get_item (int file_num) {
+            if (file_num < 0 || file_num >= files.size) {
+                return null;
             }
-    	}
 
-        private class ProgressFileListBoxRow : Gtk.ListBoxRow {
-
-            public Gtk.ProgressBar progress_bar;
-            public ProgressFileListBoxRow (string uri) {
-
-                var vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-                vbox.margin = 5;
-
-                progress_bar = new Gtk.ProgressBar ();
-                progress_bar.pulse_step = 0.05;
-                vbox.pack_start (progress_bar, true, false, 0);
-
-                var details = new Gtk.Label (File.new_for_uri (uri).get_path ());
-                details.set_line_wrap (true);
-                details.set_alignment ((float) 0.0, (float) 0.5);
-                vbox.pack_start (details, true, false, 0);
-
-                add (vbox);
-            }
+            return files[file_num];
         }
     }
 }

@@ -22,6 +22,9 @@ namespace EOSConnect.Views {
         public MainWindow main_window { get; construct; }
         public GLib.Settings main_settings { get; construct; }
 
+        private Gtk.ComboBoxText indicator_device_combo;
+        private bool updating_indicator_device_combo = false;
+
         public MainSettingsView (MainWindow main_window, GLib.Settings main_settings) {
             Object (
                 main_settings: main_settings,
@@ -37,8 +40,28 @@ namespace EOSConnect.Views {
                 new OptionSwitch (_("Active / Deactivate the storage of SMS for all devices."),
                                   "kdeconnect-telephony-store-sms-globally-active", _main_settings));
 
+            indicator_device_combo = new Gtk.ComboBoxText ();
+            indicator_device_combo.append ("", _("Automatic (first connected)"));
+            indicator_device_combo.set_active_id (main_settings.get_string ("indicator-device-id"));
+            indicator_device_combo.valign = Gtk.Align.CENTER;
+            indicator_device_combo.changed.connect (() => {
+                if (updating_indicator_device_combo) {
+                    return;
+                }
+
+                string? device_id = indicator_device_combo.get_active_id ();
+                main_settings.set_string ("indicator-device-id", device_id ?? "");
+            });
+
+            var indicator_device_row = new OptionComboBoxRow (
+                new OptionImage("phone-symbolic"),
+                new OptionLabelTitle (_("Wingpanel device")),
+                new OptionLabelDescription (_("Choose the connected device shown in the Wingpanel indicator.")),
+                indicator_device_combo);
+
             var list_box = new Gtk.ListBox ();
             list_box.insert (sms_store_row, 0);
+            list_box.insert (indicator_device_row, 1);
 
             var scrolled_window = new Gtk.ScrolledWindow (null, null);
             scrolled_window.expand = true;
@@ -47,6 +70,38 @@ namespace EOSConnect.Views {
 
             margin = 12;
             add(scrolled_window);
+        }
+
+        public void update_devices (Gee.HashMap<string, MConnect.Device> devices_map) {
+            updating_indicator_device_combo = true;
+
+            string current_id = main_settings.get_string ("indicator-device-id");
+            bool current_found = current_id == "";
+
+            indicator_device_combo.remove_all ();
+            indicator_device_combo.append ("", _("Automatic (first connected)"));
+
+            foreach (var entry in devices_map.entries) {
+                var device = entry.value;
+                if (!device.is_paired) {
+                    continue;
+                }
+
+                string display_name = device.custom_name.length > 0 ? device.custom_name : device.name;
+                indicator_device_combo.append (device.id, display_name);
+
+                if (device.id == current_id) {
+                    current_found = true;
+                }
+            }
+
+            if (!current_found) {
+                current_id = "";
+                main_settings.set_string ("indicator-device-id", "");
+            }
+
+            indicator_device_combo.set_active_id (current_id);
+            updating_indicator_device_combo = false;
         }
 
         private class OptionImage : Gtk.Image {
@@ -98,6 +153,26 @@ namespace EOSConnect.Views {
                 grid.attach (label_title, 1, 0, 1, 1);
                 grid.attach (label_description, 1, 1, 1, 1);
                 grid.attach (@switch, 2, 0, 1, 2);
+
+                add (grid);
+            }
+        }
+
+        private class OptionComboBoxRow : Gtk.ListBoxRow {
+            public OptionComboBoxRow (
+                    OptionImage image,
+                    OptionLabelTitle label_title,
+                    OptionLabelDescription label_description,
+                    Gtk.ComboBoxText combo_box
+                ) {
+
+                var grid = new Gtk.Grid ();
+                grid.margin = 6;
+                grid.column_spacing = 12;
+                grid.attach (image, 0, 0, 1, 2);
+                grid.attach (label_title, 1, 0, 1, 1);
+                grid.attach (label_description, 1, 1, 1, 1);
+                grid.attach (combo_box, 2, 0, 1, 2);
 
                 add (grid);
             }

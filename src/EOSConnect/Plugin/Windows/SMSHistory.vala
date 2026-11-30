@@ -32,7 +32,7 @@ namespace EOSConnect.Plugin.Windows {
         private Popover.SMSNewMessageNewContact popover_new_sms;
         private Widgets.SMSContactListBox sms_contact_list_box;
         private Gtk.Stack stack;
-        private string latest_contact_selected = null;
+        private string? latest_contact_selected = null;
 
         public SMSHistory (GLib.Settings main_settings, HashMap<string, Device> devices_map) {
             Object (
@@ -49,6 +49,7 @@ namespace EOSConnect.Plugin.Windows {
 
             sms_contact_list_box = new Widgets.SMSContactListBox ();
             sms_contact_list_box.width_request = 180;
+            sms_contact_list_box.set_placeholder (new Gtk.Label (_("No SMS conversations yet.")));
             scrolled_window.add (sms_contact_list_box);
 
             var sidebar_grid = new Gtk.Grid ();
@@ -57,6 +58,8 @@ namespace EOSConnect.Plugin.Windows {
 
             stack = new Gtk.Stack ();
             stack.set_transition_type (Gtk.StackTransitionType.CROSSFADE);
+            stack.add_named (new Gtk.Label (_("Select a conversation to view messages.")), "empty-state");
+            stack.set_visible_child_name ("empty-state");
 
             var paned = new Gtk.Paned (Gtk.Orientation.HORIZONTAL);
             paned.pack1 (sidebar_grid, true, false);
@@ -94,7 +97,10 @@ namespace EOSConnect.Plugin.Windows {
                     Widgets.SMSContactListBoxRow sms_contact_list_box_row = (Widgets.SMSContactListBoxRow)sms_contact_list_box.get_row_at_index (count);
                     if (sms_contact_list_box_row.sms_contact.phone_number == entry.value.phone_number) {
                         contact_already_in_list_box = true;
-                        ((SMSMessagesView)stack.get_child_by_name (entry.value.phone_number)).update_combo_box_devices ();
+                        var message_view = stack.get_child_by_name (entry.value.phone_number);
+                        if (message_view is SMSMessagesView) {
+                            ((SMSMessagesView)message_view).update_combo_box_devices ();
+                        }
                     }
                     count++;
                 });
@@ -106,8 +112,11 @@ namespace EOSConnect.Plugin.Windows {
 
             // First time we populate the list box.
             if (sms_contact_list_box.get_selected_row () == null && latest_contact_selected == null) {
-                sms_contact_list_box.select_row (sms_contact_list_box.get_row_at_index (0));
-                latest_contact_selected = ((Widgets.SMSContactListBoxRow)sms_contact_list_box.get_row_at_index (0)).sms_contact.phone_number;
+                var first_row = sms_contact_list_box.get_row_at_index (0);
+                if (first_row != null) {
+                    sms_contact_list_box.select_row (first_row);
+                    latest_contact_selected = ((Widgets.SMSContactListBoxRow)first_row).sms_contact.phone_number;
+                }
             }
 
             show_all ();
@@ -115,15 +124,19 @@ namespace EOSConnect.Plugin.Windows {
 
         public void update_message_ui_adding_sms (SMS sms) {
             if (sms.sms_contact != null) {
-                ((SMSMessagesView)stack.get_child_by_name (sms.sms_contact.phone_number)).add_message_in_textview (sms);
+                var message_view = stack.get_child_by_name (sms.sms_contact.phone_number);
+                if (message_view is SMSMessagesView) {
+                    ((SMSMessagesView)message_view).add_message_in_textview (sms);
+                }
             }
             update_available_device_combobox ();
         }
 
         public void update_available_device_combobox () {
             stack.get_children ().foreach ((entry) => {
-                SMSMessagesView sms_view = (SMSMessagesView)entry;
-                sms_view.update_combo_box_devices ();
+                if (entry is SMSMessagesView) {
+                    ((SMSMessagesView)entry).update_combo_box_devices ();
+                }
             });
         }
 
@@ -150,7 +163,7 @@ namespace EOSConnect.Plugin.Windows {
 
        public void handle_new_sms_button (Gtk.Button new_sms_button) {
             if (popover_new_sms == null) {
-               var popover_new_sms = new Popover.SMSNewMessageNewContact (new_sms_button, contacts_interface, devices_map);
+              popover_new_sms = new Popover.SMSNewMessageNewContact (new_sms_button, contacts_interface, devices_map);
                popover_new_sms.update_combo_box_devices ();
                popover_new_sms.show_all ();
 

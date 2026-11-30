@@ -29,8 +29,11 @@ The first input event can also be missed while the portal session is being creat
 - PipeWire/PulseAudio system-volume sink discovery and controls have been tested and work.
 - Remote commands can be configured through EOSConnect's device plugin settings and are synchronized to paired devices.
 - Telephony call notifications, mute, incoming SMS handling, and automatic media pause/resume have been tested and work.
-- SMS and address-book/contact features are implemented in the existing application but have not yet been tested as part of this revival.
+- SMS composition/history and Evolution address-book contacts have been repaired, but still need end-to-end testing with a paired phone.
+- A native icon-only Wingpanel indicator is built when the Wingpanel development package is installed. It only appears while the selected paired device is connected and shows that device's battery level, with file sending, SMS composition in a popover, find-my-phone, and unpair actions. Choose the device under Settings → Wingpanel device; with Automatic selected, the first connected paired device is shown. It starts EOSConnect in the background when needed. Remote phone-file browsing is not implemented.
 - Remote input through a Wayland portal is experimental and unavailable on elementary OS until its portal backend supports RemoteDesktop.
+
+The Wingpanel indicator is an optional build target. Install the Wingpanel development package (for example, `libwingpanel-dev` on elementary OS) before configuring Meson to include it. To make the indicator visible in the panel, install the application and module (`sudo ninja -C build install`) and restart Wingpanel or log out and back in; the module is installed into the indicator directory reported by Wingpanel's pkg-config metadata.
 
 #### Configuring remote commands
 

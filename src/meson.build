@@ -5,6 +5,7 @@ all_files = files(
     'EOSConnect/Contractor.vala',
     'EOSConnect/EContacts.vala',
     'EOSConnect/EOSConnect.vala',
+    'EOSConnect/IndicatorControl.vala',
     'EOSConnect/DebugToolbar.vala',
     'EOSConnect/MainWindow.vala',
     'EOSConnect/Plugin/Battery.vala',
@@ -60,6 +61,7 @@ all_files = files(
     'MConnect/DeviceChannel.vala',
     'MConnect/Discovery.vala',
     'MConnect/DiscoveredDevice.vala',
+    'MConnect/FindMyPhoneHandler.vala',
     'MConnect/DownloadTransfer.vala',
     'MConnect/IOCopyJob.vala',
     'MConnect/MConnectThread.vala',
@@ -93,3 +95,17 @@ executable(
     #vala_args: args,
     install: true
 )
+
+wingpanel_dep = dependency('wingpanel', required: false)
+if wingpanel_dep.found()
+    wingpanel_indicators_dir = wingpanel_dep.get_variable(pkgconfig: 'indicatorsdir')
+    shared_module(
+        'eos-connect-wingpanel',
+        'Wingpanel/Indicator.vala',
+        dependencies: [wingpanel_dep, dependency('gtk+-3.0'), dependency('gio-2.0')],
+        vala_args: ['--pkg=wingpanel'],
+        install: true,
+        install_dir: wingpanel_indicators_dir,
+        name_prefix: 'lib'
+    )
+endif

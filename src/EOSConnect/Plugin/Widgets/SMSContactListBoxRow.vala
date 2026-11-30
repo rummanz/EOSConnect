@@ -75,8 +75,16 @@ namespace EOSConnect.Plugin.Widgets {
             if (sms_contact.contact_image_path.length > 10) {
                 try {
                     var size = 32 * get_style_context ().get_scale ();
-                    var avatar_pixbuf = new Gdk.Pixbuf.from_file_at_scale (sms_contact.contact_image_path, size, size, false);
-                    avatar.pixbuf = avatar_pixbuf;
+                    var image_file = sms_contact.contact_image_path.has_prefix ("file://")
+                        ? File.new_for_uri (sms_contact.contact_image_path)
+                        : File.new_for_path (sms_contact.contact_image_path);
+                    string? photo_path = image_file.get_path ();
+                    if (photo_path != null) {
+                        var avatar_pixbuf = new Gdk.Pixbuf.from_file_at_scale (photo_path, size, size, false);
+                        avatar.pixbuf = avatar_pixbuf;
+                    } else {
+                        avatar.show_default (32);
+                    }
                 } catch (Error e) {
                     warning ("Error: %s", e.message);
                     avatar.show_default (32);

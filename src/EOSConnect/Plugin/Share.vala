@@ -66,8 +66,7 @@ namespace EOSConnect.Plugin {
 
         public void send_files (Device device, SList<string> uris) {
 
-            ShareFileInfoProgress file_info_progress =  new ShareFileInfoProgress (uris, parent_window);
-            file_info_progress.show_all ();
+            ShareFileInfoProgress file_info_progress = new ShareFileInfoProgress (uris);
 
             int current_file_num = 0;
             foreach (unowned string uri in uris) {
@@ -77,15 +76,29 @@ namespace EOSConnect.Plugin {
                     ((ShareHandler)device.get_path_capability_handler (ShareHandler.SHARE))
                         .share_file (device, uri, ++current_file_num, out upload_transfer);
 
-                    // TOCHECK - potential memory leak here ?
-                    upload_transfer.progress.connect ((progress_percentage, file_num, file_uri) => {
-                        file_info_progress.update_progress (--file_num, progress_percentage);
-                    });
+                    connect_transfer_signals (
+                        upload_transfer,
+                        file_info_progress,
+                        current_file_num - 1);
                 } catch (Error e) {
-                    file_info_progress.destroy ();
+                    file_info_progress.mark_error (current_file_num - 1, e.message);
                     warning ("Error: %s", e.message);
                 }
             }
+        }
+
+        private void connect_transfer_signals (
+            UploadTransfer transfer,
+            ShareFileInfoProgress progress,
+            int file_index
+        ) {
+            transfer.finished.connect (() => {
+                progress.mark_finished (file_index);
+            });
+
+            transfer.error.connect ((reason) => {
+                progress.mark_error (file_index, reason);
+            });
         }
     }
 }

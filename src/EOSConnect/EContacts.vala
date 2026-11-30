@@ -20,11 +20,9 @@ namespace EOSConnect {
     public class EContacts : ContactsInterface {
 
         private HashTable<string, E.BookClient> _source_client;
-        private SList<E.Contact> _contacts;
 
         public EContacts () {
             _source_client = new HashTable<string, E.BookClient> (str_hash, str_equal);
-            _contacts = new SList<E.Contact> ();
         }
 
         public override void load_contacts () {
@@ -61,7 +59,8 @@ namespace EOSConnect {
                 var client = yield E.BookClient.connect (source, 30, null);
                 _source_client.insert (source.dup_uid (), client);
             } catch (Error e) {
-                error (e.message);
+                warning ("Unable to open address book '%s': %s", source.dup_display_name (), e.message);
+                return;
             }
 
             _load_source (source);
@@ -89,29 +88,46 @@ namespace EOSConnect {
                 client.get_contacts_sync ("", out out_contacts);
 
                 foreach (E.Contact contact in out_contacts) {
-                    string phone_number = "";
+                    string[] phone_numbers = {
+                        contact.mobile_phone,
+                        contact.primary_phone,
+                        contact.home_phone,
+                        contact.home_phone_2,
+                        contact.business_phone,
+                        contact.business_phone_2,
+                        contact.other_phone,
+                        contact.car_phone,
+                        contact.isdn_phone,
+                        contact.company_phone,
+                        contact.assistant_phone,
+                        contact.callback_phone
+                    };
+                    E.ContactPhoto contact_photo = contact.@get<E.ContactPhoto> (E.ContactField.PHOTO);
 
-                    if (contact.mobile_phone != null) {
-                        phone_number = contact.mobile_phone;
-                    } else if (contact.primary_phone != null) {
-                        phone_number = contact.primary_phone;
-                    }
+                    foreach (string phone_number in phone_numbers) {
+                        if (phone_number == null || phone_number.strip () == "") {
+                            continue;
+                        }
 
-                    if(phone_number.length > 8) {
-                        E.PhoneNumber e_phone_number = E.PhoneNumber.from_string (phone_number, null);
-                        E.ContactPhoto contact_photo = contact.@get<E.ContactPhoto> (E.ContactField.PHOTO);
+                        string international_phone_number = phone_number;
+                        try {
+                            E.PhoneNumber e_phone_number = E.PhoneNumber.from_string (phone_number, null);
+                            international_phone_number =
+                                e_phone_number.to_string (E.PhoneNumberFormat.INTERNATIONAL).replace (" ", "");
+                        } catch (Error e) {
+                            debug ("Keeping unformatted contact number '%s': %s", phone_number, e.message);
+                        }
 
                         Contact new_contact = new Contact (
                                          contact.full_name,
-                                         e_phone_number.to_string (E.PhoneNumberFormat.INTERNATIONAL).replace (" ", ""),
+                                         international_phone_number,
                                          contact_photo == null ? "" : contact_photo.get_uri ());
-                        contacts.append (new_contact);
-                        contact_loaded (new_contact);
+                        add_contact (new_contact);
                     }
                 }
 
             } catch (Error e) {
-                error (e.message);
+                warning ("Unable to load address book '%s': %s", source.dup_display_name (), e.message);
             }
         }
     }

@@ -39,7 +39,11 @@ namespace EOSConnect.Plugin {
                     }
                 }
 
-                return sms_sqlite;
+                if (sms_sqlite.is_initialized) {
+                    return sms_sqlite;
+                }
+
+                warning ("SMS history storage is unavailable; using in-memory SMS storage.");
             }
 
             info ("Using SMSStoreTemp.");

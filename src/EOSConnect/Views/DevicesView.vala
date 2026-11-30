@@ -52,6 +52,11 @@ namespace EOSConnect.Views {
 
             _stack = new Gtk.Stack ();
             _stack.set_transition_type (Gtk.StackTransitionType.CROSSFADE);
+            var empty_state = new Gtk.Label (_("Connect a phone or tablet to get started."));
+            empty_state.wrap = true;
+            empty_state.margin = 18;
+            _stack.add_named (empty_state, "empty-state");
+            _stack.set_visible_child_name ("empty-state");
 
             var paned = new Gtk.Paned (Gtk.Orientation.HORIZONTAL);
             paned.pack1 (sidebar_grid, true, false);
@@ -65,7 +70,38 @@ namespace EOSConnect.Views {
 
         public void update_device_list (HashMap<string, Device> devices_map) {
 
+            // Remove devices that are no longer reachable (or no longer known).
+            var rows_to_remove = new ArrayList<Widgets.DeviceListBoxRow> ();
+            int existing_count = 0;
+            device_list_box.@foreach (() => {
+                Widgets.DeviceListBoxRow? row = (Widgets.DeviceListBoxRow) device_list_box.get_row_at_index (existing_count);
+                if (row != null) {
+                    var device = row.device;
+                    if (!devices_map.has_key (device.id) || !device.is_active) {
+                        rows_to_remove.add (row);
+                    }
+                }
+                existing_count++;
+            });
+
+            foreach (var row in rows_to_remove) {
+                if (_latest_id_selected == row.device.id) {
+                    _latest_id_selected = null;
+                }
+
+                var settings_view = _stack.get_child_by_name (row.device.id);
+                if (settings_view != null) {
+                    _stack.remove (settings_view);
+                }
+
+                device_list_box.remove (row);
+            }
+
             foreach (var entry in devices_map.entries) {
+                if (!entry.value.is_active) {
+                    continue;
+                }
+
                 _add_device_settings (entry.value);
 
                 bool device_already_in_list_box = false;
@@ -89,10 +125,14 @@ namespace EOSConnect.Views {
                 }
             }
 
-            // First time we populate the list box.
-            if (device_list_box.get_selected_row () == null && _latest_id_selected == null) {
-                device_list_box.select_row (device_list_box.get_row_at_index (0));
-                _latest_id_selected = ((Widgets.DeviceListBoxRow)device_list_box.get_row_at_index (0)).device.id;
+            if (device_list_box.get_row_at_index (0) == null) {
+                _stack.set_visible_child_name ("empty-state");
+            } else if (device_list_box.get_selected_row () == null && _latest_id_selected == null) {
+                var first_row = device_list_box.get_row_at_index (0);
+                if (first_row != null) {
+                    device_list_box.select_row (first_row);
+                    _latest_id_selected = ((Widgets.DeviceListBoxRow)first_row).device.id;
+                }
             }
 
             show_all ();

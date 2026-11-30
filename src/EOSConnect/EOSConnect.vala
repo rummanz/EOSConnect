@@ -35,23 +35,131 @@ namespace EOSConnect {
         private SMSHistory sms_history_view;
         private MainWindow main_window;
         private LauncherEntry launcher_entry;
+        private MConnectThread? mconnect_thread;
+        private Thread<int>? mconnect_thread_handle;
+        private bool start_hidden = false;
+        private bool has_indicator_schema_key;
 
         public App () {
            devices_map = new HashMap<string, Device> ();
            main_settings = new GLib.Settings (GSETTINGS_SCHEMA_ID);
+           has_indicator_schema_key = main_settings.settings_schema.has_key ("indicator-devices");
+           if (!has_indicator_schema_key) {
+               warning ("The installed GSettings schema is outdated; Wingpanel device status is disabled. Rebuild schemas with 'glib-compile-schemas data'.");
+           }
         }
 
         construct {
             application_id = App.GSETTINGS_SCHEMA_ID;
-            flags = ApplicationFlags.FLAGS_NONE;
+            flags = ApplicationFlags.HANDLES_COMMAND_LINE;
             program_name = "EOS Connect";
             build_version = "0.5";
         }
 
+        public override bool dbus_register (DBusConnection connection, string object_path) throws Error {
+            if (!base.dbus_register (connection, object_path)) {
+                return false;
+            }
+
+            connection.register_object (
+                "/com/github/gyan000/eosconnect/indicator",
+                new IndicatorControl (this));
+            connection.register_object (
+                "/com/github/gyan000/eosconnect/share",
+                new ShareHandlerProxy ());
+            return true;
+        }
+
+        public void indicator_open_sms () throws IOError {
+            if (main_window == null) {
+                start_hidden = false;
+                activate ();
+            }
+            main_window.main_stack.set_visible_child_name ("sms_history_view");
+            main_window.present ();
+        }
+
+        public void indicator_send_files (string device_id) throws IOError {
+            Device? device = find_indicator_device (device_id);
+            if (device == null || !device.is_paired || !device.is_active ||
+                !device.has_capability_handler (ShareHandler.SHARE)) {
+                throw new IOError.NOT_CONNECTED ("File sharing is not available for this device.");
+            }
+
+            Share? share = device.get_plugin (ShareHandler.SHARE_PKT) as Share;
+            if (share == null) {
+                throw new IOError.NOT_CONNECTED ("File sharing is not available for this device.");
+            }
+
+            if (main_window == null) {
+                start_hidden = true;
+                activate ();
+            }
+
+            Device target = device;
+            Share share_plugin = share;
+
+            // Open the picker after returning from D-Bus, and do not raise the main window.
+            Idle.add (() => {
+                share_plugin.parent_window = (main_window != null && main_window.visible) ? main_window : null;
+                share_plugin.select_files (target);
+                return Source.REMOVE;
+            });
+        }
+
+        public void indicator_send_sms (string device_id, string phone_number, string message) throws IOError {
+            Device? device = find_indicator_device (device_id);
+            if (device == null || !device.is_paired || !device.is_active ||
+                !device.has_capability_handler (TelephonyHandler.TELEPHONY) ||
+                !device.is_capabality_activated (TelephonyHandler.TELEPHONY)) {
+                throw new IOError.NOT_CONNECTED ("SMS is not available for this device.");
+            }
+            if (phone_number.strip () == "" || message.strip () == "") {
+                throw new IOError.INVALID_ARGUMENT ("Enter a phone number and a message.");
+            }
+
+            var sms = new SMS (
+                message,
+                SMS.FROM_ME,
+                SMS.FROM_TYPE_EOSCONNECT,
+                new DateTime.now_utc ());
+            ((TelephonyHandler)device.get_path_capability_handler (TelephonyHandler.TELEPHONY))
+                .send_sms (device, phone_number, message);
+            SMSStore.instance ().add_sms (
+                device,
+                sms,
+                new SMSContact (phone_number, phone_number, device.id, "", phone_number));
+        }
+
+        public void indicator_find_my_phone (string device_id) throws IOError {
+            Device? device = find_indicator_device (device_id);
+            if (device == null || !device.is_paired || !device.is_active ||
+                !device.has_capability_handler (FindMyPhoneHandler.FIND_MY_PHONE)) {
+                throw new IOError.NOT_CONNECTED ("Find my phone is not available for this device.");
+            }
+            ((FindMyPhoneHandler)device.get_path_capability_handler (FindMyPhoneHandler.FIND_MY_PHONE))
+                .find_my_phone (device);
+        }
+
+        public void indicator_unpair (string device_id) throws IOError {
+            Device? device = find_indicator_device (device_id);
+            if (device == null || !device.is_paired) {
+                throw new IOError.NOT_CONNECTED ("This device is not paired.");
+            }
+            device.unpair.begin ();
+        }
+
         public override void activate ()
         {
+            if (main_window != null) {
+                if (!start_hidden) {
+                    main_window.present ();
+                }
+                return;
+            }
+
             Contractor.clean_contractor_directory.begin ();
-            MConnectThread mconnect_thread = new MConnectThread (this, devices_map, main_settings);
+            mconnect_thread = new MConnectThread (this, devices_map, main_settings);
 
             launcher_entry = LauncherEntry.get_for_desktop_id (GSETTINGS_SCHEMA_ID + ".desktop");
 
@@ -63,6 +171,9 @@ namespace EOSConnect {
 
             main_window = new MainWindow (this, main_settings, sms_history_view);
             main_window.show_all ();
+            if (start_hidden) {
+                main_window.hide ();
+            }
             main_window.delete_event.connect ((event) => {
                 // When from launcher menu is clicked.
                 if (event.send_event == (int8)0) {
@@ -70,6 +181,7 @@ namespace EOSConnect {
                         Contractor.destroy_contract (device_entry.value);
                     }
                     main_window.destroy ();
+                    this.quit ();
                 } else { // When close button from the main window is clicked.
                     main_window.iconify ();
                 }
@@ -122,10 +234,39 @@ namespace EOSConnect {
             });
 
             shutdown.connect (() => {
-                mconnect_thread.shutdown();
+                if (mconnect_thread != null) {
+                    mconnect_thread.shutdown ();
+                }
+                if (mconnect_thread_handle != null) {
+                    mconnect_thread_handle.join ();
+                    mconnect_thread_handle = null;
+                }
+                if (has_indicator_schema_key) {
+                    main_settings.set_value (
+                        "indicator-devices",
+                        new Variant.array (new VariantType ("(sssdbbbbbb)"), {}));
+                }
             });
 
-            new Thread<int> ("MConnect Thread", mconnect_thread.run);
+            mconnect_thread_handle = new Thread<int> ("MConnect Thread", mconnect_thread.run);
+        }
+
+        public override int command_line (ApplicationCommandLine command_line) {
+            bool background_request = false;
+            foreach (string argument in command_line.get_arguments ()) {
+                if (argument == "--indicator-background") {
+                    background_request = true;
+                }
+            }
+
+            if (main_window == null) {
+                start_hidden = background_request;
+            } else if (!background_request) {
+                start_hidden = false;
+            }
+
+            activate ();
+            return 0;
         }
 
         public static int main (string[] args) {
@@ -187,15 +328,16 @@ namespace EOSConnect {
             SMSStore.instance ().refresh_contact_list ();
 
             contacts_interface = new EContacts ();
-            contacts_interface.load_contacts ();
             contacts_interface.contact_loaded.connect ((contact ) => {
                 SMSStore.instance ().merge_contact (contact);
             });
+            contacts_interface.load_contacts ();
 
             sms_history_view.contacts_interface = contacts_interface;
         }
 
         private async void update_launcher_entry () {
+            update_indicator_devices ();
 
             if (launcher_entry.quicklist == null) {
                 launcher_entry.quicklist =  new Dbusmenu.Menuitem ();
@@ -254,6 +396,47 @@ namespace EOSConnect {
             foreach (var dev in devices_to_destroy) {
                 Contractor.destroy_contract (dev);
             }
+        }
+
+        private Device? find_indicator_device (string device_id) {
+            foreach (Device device in devices_map.values) {
+                if (device.id == device_id) {
+                    return device;
+                }
+            }
+            return null;
+        }
+
+        private void update_indicator_devices () {
+            if (!has_indicator_schema_key) {
+                return;
+            }
+
+            var builder = new VariantBuilder (new VariantType ("a(sssdbbbbbb)"));
+
+            foreach (Device device in devices_map.values) {
+                string display_name = device.custom_name.length > 0 ? device.custom_name : device.name;
+                bool telephony = device.has_capability_handler (TelephonyHandler.TELEPHONY) &&
+                    device.is_capabality_activated (TelephonyHandler.TELEPHONY);
+                bool sharing = device.has_capability_handler (ShareHandler.SHARE);
+                bool find_my_phone = device.has_capability_handler (FindMyPhoneHandler.FIND_MY_PHONE);
+
+                builder.add (
+                    "(sssdbbbbbb)",
+                    device.id,
+                    device.name,
+                    display_name,
+                    device.battery_level,
+                    device.battery_charging,
+                    device.is_paired,
+                    device.is_active,
+                    telephony,
+                    sharing,
+                    find_my_phone
+                );
+            }
+
+            main_settings.set_value ("indicator-devices", builder.end ());
         }
     }
 }

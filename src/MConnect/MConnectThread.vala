@@ -30,6 +30,7 @@ namespace MConnect {
         private Discovery discovery = null;
         private DeviceManager manager = null;
         private TransferManager transfer = null;
+        private MainLoop? loop;
         public Granite.Application application;
         public HashMap<string, Device> devices_map;
         GLib.Settings main_settings;
@@ -40,6 +41,7 @@ namespace MConnect {
             this.application = application;
             this.devices_map = devices_map;
             this.main_settings = main_settings;
+            loop = new MainLoop ();
             discovery = new Discovery ();
             manager = new DeviceManager ();
             transfer = new TransferManager ();
@@ -47,7 +49,6 @@ namespace MConnect {
 
         public int run () {
 
-            MainLoop loop = new MainLoop ();
             try {
                 core = Core.instance ();
                 if (core == null)
@@ -102,12 +103,6 @@ namespace MConnect {
 
                 discovery.listen ();
 
-                Bus.own_name (BusType.SESSION, "com.github.gyan000.eos-connect", BusNameOwnerFlags.NONE,
-                  on_bus_aquired,
-                  () => {},
-                  () => stderr.printf ("Could not aquire name\n"));
-
-
                 loop.run ();
             } catch (Error e) {
                 warning ("Error: %s\n", e.message);
@@ -116,17 +111,10 @@ namespace MConnect {
             return 0;
         }
 
-        public void on_bus_aquired (DBusConnection conn) {
-            try {
-                // Share service.
-                conn.register_object ("/com/github/gyan000/eosconnect/share", new ShareHandlerProxy ());
-            } catch (IOError e) {
-                warning ("Could not register service.\n");
-            }
-        }
-
         public void shutdown () {
-            Process.exit (0);
+            if (loop != null) {
+                loop.quit ();
+            }
         }
     }
 }
